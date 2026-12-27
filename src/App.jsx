@@ -11,9 +11,16 @@ function App() {
 
   const API_KEY = import.meta.env.VITE_WEATHER_API_KEY;
 
+  // Fetch weather information
   const getWeather = async (days = forecastDays) => {
     if (!city.trim()) {
-      setError("Please enter a city name");
+      setError("Please enter a city name.");
+      setWeather(null);
+      return;
+    }
+
+    if (!API_KEY) {
+      setError("Weather API key is missing. Please check your configuration.");
       return;
     }
 
@@ -23,31 +30,42 @@ function App() {
 
     try {
       // Step 1: Get city location from OpenWeather
-      const locationResponse = await fetch(
-        `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${API_KEY}`
-      );
+      const locationUrl =
+        `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city.trim())}&appid=${API_KEY}`;
+
+      const locationResponse = await fetch(locationUrl);
+      const locationData = await locationResponse.json();
 
       if (!locationResponse.ok) {
-        throw new Error("City not found. Please enter a valid city name.");
+        throw new Error(
+          locationData.message || "City not found. Please enter a valid city name."
+        );
       }
-
-      const locationData = await locationResponse.json();
 
       const latitude = locationData.coord.lat;
       const longitude = locationData.coord.lon;
-
       const cityName = locationData.name;
       const country = locationData.sys.country;
 
-      // Step 2: Get 10-day forecast from Open-Meteo
-      const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&forecast_days=${days}&timezone=auto`;
+      // Step 2: Get forecast from Open-Meteo
+      const forecastUrl =
+        `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&forecast_days=${days}&timezone=auto`;
+
       const weatherResponse = await fetch(forecastUrl);
+      const weatherData = await weatherResponse.json();
 
       if (!weatherResponse.ok) {
-        throw new Error("Unable to fetch weather information");
+        console.error("Open-Meteo API Error:", weatherData);
+
+        throw new Error(
+          weatherData.reason ||
+          `Unable to fetch weather information. Error: ${weatherResponse.status}`
+        );
       }
 
-      const weatherData = await weatherResponse.json();
+      if (!weatherData.daily || !weatherData.daily.time) {
+        throw new Error("Weather forecast data is unavailable.");
+      }
 
       // Step 3: Store weather information
       setWeather({
@@ -56,8 +74,11 @@ function App() {
         data: weatherData.daily,
       });
 
+      setForecastDays(days);
+
     } catch (err) {
-      setError(err.message);
+      console.error("Weather Error:", err);
+      setError(err.message || "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -66,7 +87,9 @@ function App() {
   // Step 4: Convert weather codes into readable text
   const getWeatherText = (code) => {
     if (code === 0) return "Clear sky";
-    if (code <= 3) return "Partly cloudy";
+    if (code === 1) return "Mainly clear";
+    if (code === 2) return "Partly cloudy";
+    if (code === 3) return "Overcast";
     if (code >= 45 && code <= 48) return "Foggy";
     if (code >= 51 && code <= 57) return "Drizzle";
     if (code >= 61 && code <= 67) return "Rain";
@@ -78,13 +101,20 @@ function App() {
     return "Unknown weather condition";
   };
 
+  // Step 5: Change forecast duration
+  const handleForecastChange = (days) => {
+    if (days === forecastDays || !weather) return;
+    getWeather(days);
+  };
+
   return (
     <div className="app">
       <div className="weather-box">
 
         <h1>Weather App</h1>
-        <p>10-day weather forecast</p>
+        <p>10   days Weather forecast</p>
 
+        {/* Search section */}
         <div className="search-box">
           <input
             type="text"
@@ -96,75 +126,97 @@ function App() {
             }}
           />
 
-          <button onClick={getWeather} disabled={loading}>
+          <button onClick={() => getWeather()} disabled={loading}>
             {loading ? "Searching..." : "Search"}
           </button>
-
-          
         </div>
 
+        {/* Error message */}
         {error && (
           <p className="error">{error}</p>
         )}
 
+        {/* Loading message */}
         {loading && (
           <p className="loading">Loading weather forecast...</p>
         )}
 
+        {/* Forecast duration buttons */}
         {weather && !loading && (
-          <div className="forecast-section">
+          <>
+              {/* <div className="forecast-buttons">
+                <button
+                  className={forecastDays === 1 ? "active" : ""}
+                  onClick={() => handleForecastChange(1)}
+                >
+                  Today
+                </button>
 
-            <h2>
-              {weather.city}, {weather.country}
-            </h2>
+                <button
+                  className={forecastDays === 10 ? "active" : ""}
+                  onClick={() => handleForecastChange(10)}
+                >
+                  10 Days
+                </button>
+              </div> */}
 
-            <div className="forecast">
+            <div className="forecast-section">
+              <h2>
+                {weather.city}, {weather.country}
+              </h2>
 
-              {weather.data.time.map((date, index) => (
+              <p>
+                10-day weather forecast
+              </p>
 
-                <div className="weather-card" key={date}>
+              <div className="forecast">
 
-                  <h3>
-                    {new Date(date ).toLocaleDateString(
-                      "en-US",
-                      { weekday: "long" }
-                    )}
-                  </h3>
+                {weather.data.time.map((date, index) => (
 
-                  <p className="date">
-                    {date}
-                  </p>
+                  <div className="weather-card" key={date}>
 
-                  <p className="weather-description">
-                    {getWeatherText(
-                      weather.data.weather_code[index]
-                    )}
-                  </p>
+                    <h3>
+                      {new Date(date + "T12:00:00").toLocaleDateString(
+                        "en-US",
+                        { weekday: "long" }
+                      )}
+                    </h3>
 
-                  <h2>
-                    {weather.data.temperature_2m_max[index]}°C
-                  </h2>
+                    <p className="date">
+                      {date}
+                    </p>
 
-                  <p>
-                    Min: {weather.data.temperature_2m_min[index]}°C
-                  </p>
+                    <p className="weather-description">
+                      {getWeatherText(
+                        weather.data.weather_code[index]
+                      )}
+                    </p>
 
-                  <p>
-                    Wind Speed:{" "}
-                    {weather.data.wind_speed_10m_max[index]} km/h
-                  </p>
+                    <h2>
+                      {weather.data.temperature_2m_max[index]}°C
+                    </h2>
 
-                  <p>
-                    Rain Probability:{" "}
-                    {weather.data.precipitation_probability_max[index]}%
-                  </p>
+                    <p>
+                      Min: {weather.data.temperature_2m_min[index]}°C
+                    </p>
 
-                </div>
+                    <p>
+                      Wind Speed:{" "}
+                      {weather.data.wind_speed_10m_max[index]} km/h
+                    </p>
 
-              ))}
+                    <p>
+                      Rain Probability:{" "}
+                      {weather.data.precipitation_probability_max[index] ?? "N/A"}%
+                    </p>
 
+                  </div>
+
+                ))}
+
+              </div>
             </div>
-          </div>
+          </>
         )}
 
       </div>
